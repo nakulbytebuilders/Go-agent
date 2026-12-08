@@ -1,51 +1,42 @@
 server:
-  api_url: "https://monitor-cloudd.test/api"
-  agent_id: ""
-  api_key: ""
-  heartbeat_interval_sec: 5
-  employee_id: "c2faf012-0081-4cfd-9892-68abd4ecda95"
-  machine_name: "BYTE_BUILDERS"
-
+    api_url: https://monitor-cloudd.test/api
+    heartbeat_interval_sec: 5
+    agent_id: c58bfdda-a977-4313-acfd-fa007f13d913
+    api_key: ff49177a-0ab7-4e80-86a2-eea13d9d831d
+    employee_id: c2faf012-0081-4cfd-9892-68abd4ecda95
+    machine_name: BYTE_BUILDERS
 web_server:
-  enabled: true
-  host: "0.0.0.0"
-  port: 8080
-  auto_open: false
-
+    enabled: true
+    host: 0.0.0.0
+    port: 8080
+    auto_open: false
 database:
-  path: "data/agent.db"
-  max_open_conns: 1
-  max_idle_conns: 1
-
+    path: data/agent.db
+    max_open_conns: 1
+    max_idle_conns: 1
 logger:
-  dir: "logs"
-  level: "info"
-  max_size_mb: 10
-  max_backups: 5
-  max_age_days: 30
-  compress: true
-
+    dir: logs
+    level: info
+    max_size_mb: 10
+    max_backups: 5
+    max_age_days: 30
+    compress: true
 services:
-  appTracker: true
-  browserTracker: true
-  screenshot: true
-  input: true
-  sync: true
-  queue: true
-
+    appTracker: true
+    browserTracker: true
+    screenshot: true
+    input: true
+    sync: true
+    queue: true
 app_tracker:
-  poll_interval_sec: 2
-
+    poll_interval_sec: 2
 browser_tracker:
-  poll_interval_sec: 3
-
+    poll_interval_sec: 3
 screenshot:
-  interval_sec: 10
-  quality: 80
-
+    interval_sec: 10
+    quality: 80
 input:
-  poll_interval_sec: 5
-
+    poll_interval_sec: 5
 sync:
-  interval_sec: 5
-  batch_size: 50
+    interval_sec: 5
+    batch_size: 50
