@@ -4,18 +4,18 @@ package input
 
 import (
 	"math"
-	"os/exec"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/monitoring-agent/agent/internal/linuxdesktop"
 )
 
 // InputSnapshot mirrors the Windows snapshot shape. Linux (X11) has no
 // unprivileged API for global keypress/click counts (that needs root or
 // membership of the `input` group to read /dev/input/event*), so
 // Keypresses/MouseClicks are left at 0 here rather than faking numbers.
-// Idle time (via xprintidle) and mouse movement distance are real signals.
+// Idle time (xprintidle on X11, the compositor's ext-idle-notify on Wayland)
+// and mouse movement distance (X11 only) are real signals.
 //
 // Because clicks and keystrokes cannot be seen here, LastInput is derived from
 // the idle counter, which any input (including mouse movement) resets.
@@ -59,7 +59,7 @@ func (t *NativeInputTracker) Sample() InputSnapshot {
 	t.lastSample = now
 
 	var moveDist float64
-	if x, y, ok := mouseLocation(); ok {
+	if x, y, ok := linuxdesktop.MouseLocation(); ok {
 		if t.hasLastPos {
 			dx := x - t.lastX
 			dy := y - t.lastY
@@ -82,34 +82,13 @@ func (t *NativeInputTracker) Sample() InputSnapshot {
 	}
 }
 
-// mouseLocation shells out to `xdotool getmouselocation`. Requires xdotool
-// to be installed; returns ok=false (no movement recorded) if unavailable.
-func mouseLocation() (x, y float64, ok bool) {
-	out, err := exec.Command("xdotool", "getmouselocation", "--shell").Output()
-	if err != nil {
-		return 0, 0, false
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if v, found := strings.CutPrefix(line, "X="); found {
-			x, _ = strconv.ParseFloat(v, 64)
-		} else if v, found := strings.CutPrefix(line, "Y="); found {
-			y, _ = strconv.ParseFloat(v, 64)
-		}
-	}
-	return x, y, true
-}
-
-// idleTimeSec shells out to `xprintidle` (returns idle milliseconds).
-// Returns 0 (never idle) if the tool isn't installed rather than failing.
+// idleTimeSec is how long the user has been idle, in whole seconds. When the
+// desktop cannot tell (xprintidle missing, a compositor without
+// ext-idle-notify) it is 0: never idle, rather than failing.
 func idleTimeSec() int64 {
-	out, err := exec.Command("xprintidle").Output()
-	if err != nil {
+	d, ok := linuxdesktop.IdleTime()
+	if !ok {
 		return 0
 	}
-	ms, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-	if err != nil {
-		return 0
-	}
-	return ms / 1000
+	return int64(d / time.Second)
 }

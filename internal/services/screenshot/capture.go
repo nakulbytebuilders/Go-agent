@@ -9,6 +9,15 @@ import (
 )
 
 func CaptureScreen() (image.Image, int, int, error) {
+	// Desktops where the capture below does not work (KDE Plasma Wayland).
+	if img, handled, err := platformCapture(); handled {
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		b := img.Bounds()
+		return img, b.Dx(), b.Dy(), nil
+	}
+
 	n := kbinani.NumActiveDisplays()
 	if n > 0 {
 		bounds := kbinani.GetDisplayBounds(0)

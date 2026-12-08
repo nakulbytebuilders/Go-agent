@@ -4,10 +4,9 @@ package browsertracker
 
 import (
 	"net/url"
-	"os"
-	"os/exec"
-	"strconv"
 	"strings"
+
+	"github.com/monitoring-agent/agent/internal/linuxdesktop"
 )
 
 type ActiveBrowserInfo struct {
@@ -26,6 +25,7 @@ var knownBrowsers = map[string]string{
 	"msedge":          "Microsoft Edge",
 	"firefox":         "Mozilla Firefox",
 	"firefox-esr":     "Mozilla Firefox",
+	"firefox-bin":     "Mozilla Firefox",
 	"brave":           "Brave Browser",
 	"brave-browser":   "Brave Browser",
 	"opera":           "Opera",
@@ -35,37 +35,18 @@ var knownBrowsers = map[string]string{
 }
 
 func getActiveBrowserInfo() (ActiveBrowserInfo, error) {
-	winIDOut, err := exec.Command("xdotool", "getactivewindow").Output()
-	if err != nil {
-		return ActiveBrowserInfo{}, nil
-	}
-	winID := strings.TrimSpace(string(winIDOut))
-	if winID == "" {
+	w, ok := linuxdesktop.FocusedWindow()
+	if !ok || w.PID == 0 {
 		return ActiveBrowserInfo{}, nil
 	}
 
-	pid := 0
-	if out, err := exec.Command("xdotool", "getwindowpid", winID).Output(); err == nil {
-		pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
-	}
-	if pid == 0 {
-		return ActiveBrowserInfo{}, nil
-	}
-
-	comm := ""
-	if data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm"); err == nil {
-		comm = strings.ToLower(strings.TrimSpace(string(data)))
-	}
-
+	comm := strings.ToLower(linuxdesktop.ProcessName(w.PID))
 	browserDisplayName, isBrowser := knownBrowsers[comm]
 	if !isBrowser {
 		return ActiveBrowserInfo{IsBrowser: false}, nil
 	}
 
-	fullTitle := ""
-	if out, err := exec.Command("xdotool", "getwindowname", winID).Output(); err == nil {
-		fullTitle = strings.TrimSpace(string(out))
-	}
+	fullTitle := w.Title
 
 	tabTitle, domain, rawURL := parseBrowserTitle(fullTitle, browserDisplayName)
 

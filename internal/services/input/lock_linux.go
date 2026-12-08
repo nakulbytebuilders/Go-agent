@@ -5,6 +5,7 @@ package input
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,11 @@ func isScreenLocked() bool {
 func querySessionLockedHint() bool {
 	session := os.Getenv("XDG_SESSION_ID")
 	if session == "" {
+		// The systemd --user units the agent runs in belong to no login
+		// session, so "self" would not resolve: use the user's graphical one.
+		session = displaySession()
+	}
+	if session == "" {
 		session = "self"
 	}
 	out, err := exec.Command("loginctl", "show-session", session, "-p", "LockedHint", "--value").Output()
@@ -45,4 +51,14 @@ func querySessionLockedHint() bool {
 		return false
 	}
 	return strings.TrimSpace(string(out)) == "yes"
+}
+
+// displaySession is the id of the user's graphical login session ("" if
+// none), as systemd-logind records it.
+func displaySession() string {
+	out, err := exec.Command("loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Display", "--value").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

@@ -40,8 +40,21 @@ if ! command -v xdotool >/dev/null 2>&1 || ! command -v xprintidle >/dev/null 2>
 fi
 
 if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-    echo "[WARN] This is a Wayland session. Active-window and screenshot tracking use X11"
-    echo "       and will be incomplete. Log in with an X11/Xorg session for full tracking."
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *KDE*)
+            # KDE Plasma Wayland is supported: KWin reports the active window,
+            # the compositor reports idle time, spectacle takes screenshots.
+            if ! command -v spectacle >/dev/null 2>&1; then
+                echo "[WARN] spectacle is not installed; screenshots need it on KDE Wayland."
+                echo "       Install the 'spectacle' (Fedora/Arch) or 'kde-spectacle' (Debian/Ubuntu) package."
+            fi
+            ;;
+        *)
+            echo "[WARN] This is a Wayland session on a desktop other than KDE Plasma."
+            echo "       Active-window and screenshot tracking will be incomplete there;"
+            echo "       log in with an X11/Xorg session for full tracking."
+            ;;
+    esac
 fi
 
 mkdir -p "$INSTALL_DIR/configs" "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
