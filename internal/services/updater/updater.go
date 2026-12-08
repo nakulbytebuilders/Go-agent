@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,7 +24,7 @@ import (
 // CurrentVersion is compiled into agent.exe, so bump it BEFORE running
 // build.bat: a binary built first reports the old version whatever the source
 // says, and an agent that "updates" to it is offered the same update again.
-const CurrentVersion = "1.0.6"
+const CurrentVersion = "1.0.7"
 
 const (
 	// maxBinarySize bounds a download so a broken or hostile server cannot
@@ -57,6 +58,14 @@ type UpdaterService struct {
 	// except in tests.
 	version string
 	exePath string
+
+	// goos and goarch identify the platform this agent was built for. They
+	// are sent with every update check, and an agent only installs updates on
+	// Windows: the one binary the server hands out is agent.exe, so a Linux or
+	// macOS agent that installed it would replace itself with a file it cannot
+	// run. Those platforms update by reinstalling.
+	goos   string
+	goarch string
 
 	// reportIssue, when set, tells the dashboard about an update that was
 	// refused, so a bad release is visible there instead of only in a log.
@@ -95,6 +104,8 @@ func NewUpdaterService(apiURL string, configPath string, skipTLSVerify bool) *Up
 		},
 		version: CurrentVersion,
 		exePath: exePath,
+		goos:    runtime.GOOS,
+		goarch:  runtime.GOARCH,
 	}
 	u.probeVersion = probeBinaryVersion
 	u.relaunch = u.startAndExit
@@ -123,6 +134,12 @@ func (u *UpdaterService) CheckAndApplyUpdate(ctx context.Context) error {
 		return nil
 	}
 
+	if u.goos != "windows" {
+		u.log.Info("Update offered, but self-update only runs on Windows: reinstall to update",
+			"current_version", u.version, "latest", offer.LatestVersion, "os", u.goos)
+		return nil
+	}
+
 	return u.apply(ctx, offer)
 }
 
@@ -130,7 +147,8 @@ func (u *UpdaterService) fetchOffer(ctx context.Context) (*UpdateCheckResponse, 
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 
-	checkURL := fmt.Sprintf("%s/agents/check-update?version=%s", u.apiURL, url.QueryEscape(u.version))
+	checkURL := fmt.Sprintf("%s/agents/check-update?version=%s&os=%s&arch=%s",
+		u.apiURL, url.QueryEscape(u.version), url.QueryEscape(u.goos), url.QueryEscape(u.goarch))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checkURL, nil)
 	if err != nil {
 		return nil, err

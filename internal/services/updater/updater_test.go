@@ -33,6 +33,7 @@ type fixture struct {
 	updater   *UpdaterService
 	offer     UpdateCheckResponse
 	served    string // what /download returns
+	query     string // the query string of the last update check
 	downloads atomic.Int32
 	relaunch  atomic.Int32
 	issues    []string
@@ -49,6 +50,7 @@ func newFixture(t *testing.T) *fixture {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/agents/check-update", func(w http.ResponseWriter, r *http.Request) {
+		f.query = r.URL.RawQuery
 		_ = json.NewEncoder(w).Encode(f.offer)
 	})
 	mux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +74,8 @@ func newFixture(t *testing.T) *fixture {
 	f.updater = NewUpdaterService(server.URL+"/api", "agent.yaml", false)
 	f.updater.version = "1.0.4"
 	f.updater.exePath = f.exe
+	f.updater.goos = "windows"
+	f.updater.goarch = "amd64"
 	f.updater.probeVersion = func(context.Context, string) (string, error) { return "1.0.5", nil }
 	f.updater.relaunch = func(string) error { f.relaunch.Add(1); return nil }
 	f.updater.SetIssueReporter(func(severity, code, message string, extra map[string]interface{}) {
@@ -126,6 +130,41 @@ func TestVerifiedUpdateReplacesTheAgentAndRelaunchesIt(t *testing.T) {
 	}
 	if f.relaunch.Load() != 1 {
 		t.Fatalf("expected one relaunch, got %d", f.relaunch.Load())
+	}
+}
+
+func TestUpdateCheckSaysWhichPlatformAsks(t *testing.T) {
+	f := newFixture(t)
+	f.offer.UpdateAvailable = false
+	f.updater.goos = "linux"
+
+	if err := f.updater.CheckAndApplyUpdate(context.Background()); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := "version=1.0.4&os=linux&arch=amd64"; f.query != want {
+		t.Fatalf("update check query = %q, want %q", f.query, want)
+	}
+}
+
+func TestAgentsOtherThanWindowsNeverInstallTheOfferedBinary(t *testing.T) {
+	// The server only publishes agent.exe. A Linux or macOS agent that swapped
+	// it in would replace itself with a file it cannot run.
+	for _, goos := range []string{"linux", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t)
+			f.updater.goos = goos
+
+			if err := f.updater.CheckAndApplyUpdate(context.Background()); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if f.downloads.Load() != 0 {
+				t.Fatal("nothing should be downloaded")
+			}
+			if len(f.issues) != 0 {
+				t.Fatalf("this is not a refused update and must not be reported, got %v", f.issues)
+			}
+			f.assertNotUpdated()
+		})
 	}
 }
 
