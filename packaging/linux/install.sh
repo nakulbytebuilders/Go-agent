@@ -11,27 +11,62 @@ echo "=================================================="
 echo "   WinSentinel Monitoring Agent - Linux Installer  "
 echo "=================================================="
 
-if ! command -v xdotool >/dev/null 2>&1 || ! command -v xprintidle >/dev/null 2>&1; then
-    echo "[INFO] Optional dependencies missing (xdotool/xprintidle)."
-    echo "       Active-window and idle-time tracking need them. Attempting install..."
-    if command -v apt-get >/dev/null 2>&1; then
-        sudo apt-get update -qq && sudo apt-get install -y xdotool xprintidle || true
-    elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y xdotool xprintidle || true
-    elif command -v pacman >/dev/null 2>&1; then
-        sudo pacman -Sy --noconfirm xdotool xprintidle || true
-    else
-        echo "[WARN] Could not detect package manager. Install xdotool + xprintidle manually for full tracking."
+# Optional tools: active-window tracking needs xdotool, idle time needs xprintidle.
+# Each is installed on its own, so one the distro does not package (Fedora has
+# no xprintidle) does not stop the other from installing.
+install_optional_package() {
+    local pkg="$1"
+    if command -v "$pkg" >/dev/null 2>&1; then
+        return 0
     fi
+    echo "[INFO] Installing optional dependency: $pkg"
+    if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get install -y "$pkg" >/dev/null 2>&1
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y "$pkg" >/dev/null 2>&1
+    elif command -v pacman >/dev/null 2>&1; then
+        sudo pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1
+    else
+        false
+    fi || echo "[WARN] Could not install $pkg. Tracking that needs it stays off; install it manually if your distro has it."
+}
+
+if ! command -v xdotool >/dev/null 2>&1 || ! command -v xprintidle >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update -qq || true
+    fi
+    install_optional_package xdotool
+    install_optional_package xprintidle
+fi
+
+if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
+    echo "[WARN] This is a Wayland session. Active-window and screenshot tracking use X11"
+    echo "       and will be incomplete. Log in with an X11/Xorg session for full tracking."
 fi
 
 mkdir -p "$INSTALL_DIR/configs" "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
 
-cp "$SCRIPT_DIR/agent" "$INSTALL_DIR/agent"
-cp "$SCRIPT_DIR/watchdog" "$INSTALL_DIR/watchdog"
-chmod +x "$INSTALL_DIR/agent" "$INSTALL_DIR/watchdog"
-cp "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/uninstall.sh"
-chmod +x "$INSTALL_DIR/uninstall.sh"
+# Reinstalling over a running install: stop it first. The watchdog goes first,
+# or it starts the agent again straight away.
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop winsentinel-watchdog.service 2>/dev/null || true
+    systemctl --user stop winsentinel-agent.service 2>/dev/null || true
+fi
+pkill -f "$INSTALL_DIR/watchdog" 2>/dev/null || true
+pkill -f "$INSTALL_DIR/agent" 2>/dev/null || true
+
+# Copy to a temporary name and rename over the old file. Writing straight into
+# a binary that is still running fails with "Text file busy"; a rename does not.
+install_file() {
+    local src="$1" dest="$2"
+    cp "$src" "$dest.new"
+    chmod +x "$dest.new"
+    mv -f "$dest.new" "$dest"
+}
+
+install_file "$SCRIPT_DIR/agent" "$INSTALL_DIR/agent"
+install_file "$SCRIPT_DIR/watchdog" "$INSTALL_DIR/watchdog"
+install_file "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/uninstall.sh"
 
 SERVER_URL="$SERVER_URL_DEFAULT"
 EMPLOYEE_ID=""
