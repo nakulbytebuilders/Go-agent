@@ -1,0 +1,206 @@
+#!/bin/bash
+# WinSentinel macOS .pkg postinstall. Installer.app runs it as root after the
+# user clicks Install. The package has no payload: everything it installs sits
+# next to this script (agent and watchdog for both CPU types, the employee's
+# installer_config.json, uninstall.sh), and this script puts it in place.
+#
+#   /Library/Application Support/WinSentinel/{agent,watchdog,uninstall.sh}
+#       the binaries, root-owned, for the CPU this Mac has
+#   ~/Library/Application Support/WinSentinel/
+#       the logged-in user's config, database, logs and screenshots
+#   ~/Library/LaunchAgents/com.winsentinel.{agent,watchdog}.plist
+#       start both at login; loaded right away so nothing else is needed
+#
+# Script output goes to /var/log/install.log.
+set -u
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="/Library/Application Support/WinSentinel"
+
+log() { echo "[winsentinel] $*"; }
+
+# Apple Silicon reports hw.optional.arm64 = 1 even when this script runs
+# under Rosetta, where `uname -m` would say x86_64.
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
+    ARCH=arm64
+else
+    ARCH=amd64
+fi
+log "Installing for $ARCH"
+
+if [ ! -f "$SRC/$ARCH/agent" ] || [ ! -f "$SRC/$ARCH/watchdog" ]; then
+    log "Agent binaries for $ARCH are missing from the package"
+    exit 1
+fi
+
+# --- The user to install for: whoever is at the screen ----------------------
+USER_NAME="$(stat -f%Su /dev/console 2>/dev/null || true)"
+case "$USER_NAME" in
+    "" | root | loginwindow | _mbsetupuser)
+        USER_NAME=""
+        ;;
+esac
+
+USER_UID=""
+USER_HOME=""
+if [ -n "$USER_NAME" ]; then
+    USER_UID="$(id -u "$USER_NAME" 2>/dev/null || true)"
+    USER_HOME="$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: //')"
+    [ -d "$USER_HOME" ] || USER_HOME="$(eval echo "~$USER_NAME")"
+fi
+
+# --- Stop what is running now (an earlier .pkg or the old zip install) ------
+if [ -n "$USER_UID" ]; then
+    launchctl bootout "gui/$USER_UID/com.winsentinel.watchdog" 2>/dev/null || true
+    launchctl bootout "gui/$USER_UID/com.winsentinel.agent" 2>/dev/null || true
+fi
+pkill -f "Application Support/WinSentinel/watchdog" 2>/dev/null || true
+pkill -f "Application Support/WinSentinel/agent" 2>/dev/null || true
+sleep 1
+
+# --- Binaries ----------------------------------------------------------------
+mkdir -p "$APP_DIR" || exit 1
+for f in agent watchdog; do
+    # Copy beside and rename: writing over a binary in place can get a process
+    # still running it killed for an invalid code signature.
+    cp "$SRC/$ARCH/$f" "$APP_DIR/.$f.new" || exit 1
+    chmod 755 "$APP_DIR/.$f.new"
+    mv -f "$APP_DIR/.$f.new" "$APP_DIR/$f" || exit 1
+done
+cp "$SRC/uninstall.sh" "$APP_DIR/uninstall.sh" && chmod 755 "$APP_DIR/uninstall.sh"
+cp "$SRC/installer_config.json" "$APP_DIR/installer_config.json" && chmod 644 "$APP_DIR/installer_config.json"
+chown -R root:wheel "$APP_DIR"
+xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
+
+if [ -z "$USER_NAME" ] || [ -z "$USER_UID" ] || [ ! -d "$USER_HOME" ]; then
+    log "No user is logged in at the screen; binaries installed, nothing started"
+    exit 0
+fi
+log "Setting up for $USER_NAME ($USER_HOME)"
+
+USER_GROUP="$(id -gn "$USER_NAME" 2>/dev/null || echo staff)"
+DATA_DIR="$USER_HOME/Library/Application Support/WinSentinel"
+LA_DIR="$USER_HOME/Library/LaunchAgents"
+CONFIG_PATH="$DATA_DIR/configs/agent.yaml"
+
+# The old zip install kept its binaries in the data folder: the copies in
+# $APP_DIR replace them. Its database, logs and screenshots stay.
+rm -f "$DATA_DIR/agent" "$DATA_DIR/watchdog" "$DATA_DIR/uninstall.sh"
+
+mkdir -p "$DATA_DIR/configs" "$DATA_DIR/data" "$DATA_DIR/logs" "$LA_DIR"
+
+# --- Config for this employee -------------------------------------------------
+json_value() {
+    sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$SRC/installer_config.json" | head -n1
+}
+SERVER_URL="$(json_value server_url)"
+EMPLOYEE_ID="$(json_value employee_id)"
+MACHINE_NAME="$(scutil --get ComputerName 2>/dev/null || hostname)"
+
+cat > "$CONFIG_PATH" <<EOF
+server:
+  api_url: "$SERVER_URL"
+  heartbeat_interval_sec: 15
+  employee_id: "$EMPLOYEE_ID"
+  machine_name: "$MACHINE_NAME"
+
+web_server:
+  enabled: true
+  host: "0.0.0.0"
+  port: 8080
+  auto_open: false
+
+database:
+  path: "data/agent.db"
+  max_open_conns: 1
+  max_idle_conns: 1
+
+logger:
+  dir: "logs"
+  level: "info"
+  max_size_mb: 10
+  max_backups: 5
+  max_age_days: 30
+  compress: true
+
+app_tracker:
+  enabled: true
+  poll_interval_sec: 1
+
+browser_tracker:
+  enabled: true
+  poll_interval_sec: 1
+
+screenshot:
+  enabled: true
+  interval_sec: 30
+  quality: 80
+  storage_dir: "data/screenshots"
+
+input:
+  enabled: true
+  poll_interval_sec: 1
+  idle_threshold_sec: 60
+
+sync:
+  enabled: true
+  interval_sec: 5
+  batch_size: 50
+EOF
+
+# --- LaunchAgents ---------------------------------------------------------------
+# WINSENTINEL_HOME makes the agent work in the user's data folder: the binary's
+# own folder is root-owned.
+write_plist() {
+    label="$1"
+    shift
+    {
+        cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$label</string>
+	<key>ProgramArguments</key>
+	<array>
+EOF
+        for arg in "$@"; do
+            printf '\t\t<string>%s</string>\n' "$arg"
+        done
+        cat <<EOF
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>WINSENTINEL_HOME</key>
+		<string>$DATA_DIR</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>$DATA_DIR</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<false/>
+</dict>
+</plist>
+EOF
+    } > "$LA_DIR/$label.plist"
+    chmod 644 "$LA_DIR/$label.plist"
+}
+
+write_plist com.winsentinel.agent "$APP_DIR/agent" -config "$CONFIG_PATH"
+write_plist com.winsentinel.watchdog "$APP_DIR/watchdog" -config "$CONFIG_PATH" -agent "$APP_DIR/agent"
+
+chown -R "$USER_NAME:$USER_GROUP" "$DATA_DIR"
+chown "$USER_NAME:$USER_GROUP" "$LA_DIR" "$LA_DIR/com.winsentinel.agent.plist" "$LA_DIR/com.winsentinel.watchdog.plist"
+
+# --- Start now, in the user's session ------------------------------------------
+for label in com.winsentinel.agent com.winsentinel.watchdog; do
+    if ! launchctl bootstrap "gui/$USER_UID" "$LA_DIR/$label.plist" 2>/dev/null; then
+        launchctl asuser "$USER_UID" sudo -u "$USER_NAME" launchctl load -w "$LA_DIR/$label.plist" 2>/dev/null || true
+    fi
+    launchctl enable "gui/$USER_UID/$label" 2>/dev/null || true
+done
+
+log "Installed and started for $USER_NAME"
+exit 0

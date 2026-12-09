@@ -27,6 +27,12 @@ for arch in amd64 arm64; do
     chmod +x dist/mac/$arch/Install.app/Contents/MacOS/Install
 done
 
+# The pieces monitor-cloudd packs into each employee's .pkg, plus the agent
+# version it is stamped with.
+mkdir -p dist/mac/pkg
+cp packaging/mac/pkg/* dist/mac/pkg/
+sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/mac/pkg/VERSION
+
 for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
         for arch in amd64 arm64; do
@@ -35,7 +41,9 @@ for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/we
             rm -rf "$downloads_dir/mac/$arch/Install.app"
             cp -R dist/mac/$arch/Install.app "$downloads_dir/mac/$arch/Install.app"
         done
+        mkdir -p "$downloads_dir/mac/pkg"
+        cp dist/mac/pkg/* "$downloads_dir/mac/pkg/"
     fi
 done
 
-echo "Done. Output: dist/mac/{amd64,arm64}/{agent,watchdog,install.sh,uninstall.sh,Install.command,Install.app}"
+echo "Done. Output: dist/mac/{amd64,arm64}/{agent,watchdog,install.sh,uninstall.sh,Install.command,Install.app}, dist/mac/pkg/"
