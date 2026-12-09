@@ -1,0 +1,16 @@
+[Unit]
+Description=WinSentinel Monitoring Agent
+After=graphical-session.target
+# Not for the login screen's own user (gdm) or other system accounts.
+ConditionUser=!@system
+
+[Service]
+Type=simple
+Environment=WINSENTINEL_HOME=%h/.local/share/winsentinel
+ExecStartPre=/opt/winsentinel/winsentinel-prepare
+ExecStart=/opt/winsentinel/agent -config %h/.local/share/winsentinel/configs/agent.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

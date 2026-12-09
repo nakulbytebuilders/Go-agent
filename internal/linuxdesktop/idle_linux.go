@@ -35,11 +35,18 @@ type waylandIdleWatcher struct {
 var waylandIdle = waylandIdleWatcher{state: idleState{timeout: idleNotifyTimeout}}
 
 // IdleTime returns how long the user has been idle: the time since the last
-// key press, click or mouse movement. On Wayland it comes from the
-// compositor's ext-idle-notify protocol, elsewhere from xprintidle. ok is false
-// when neither can tell, and the caller should then treat the user as active.
+// key press, click or mouse movement. On GNOME Wayland it comes from Mutter's
+// IdleMonitor (GNOME has no ext-idle-notify), on other Wayland desktops from
+// the compositor's ext-idle-notify protocol, elsewhere from xprintidle. ok is
+// false when none can tell, and the caller should then treat the user as
+// active.
 func IdleTime() (time.Duration, bool) {
 	if IsWayland() {
+		if IsGNOME() {
+			if d, ok := mutterIdleTime(); ok {
+				return d, true
+			}
+		}
 		return waylandIdleTime()
 	}
 	return xprintidle()

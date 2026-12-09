@@ -11,13 +11,18 @@ import (
 )
 
 // FocusedWindow returns the window that has keyboard focus. On KDE Plasma
-// Wayland it asks KWin; otherwise it uses xdotool, which on X11 sees every
-// window (and on other Wayland desktops only XWayland ones). ok is false when
-// no focused window can be found.
+// Wayland it asks KWin, on GNOME Wayland the WinSentinel Shell extension;
+// otherwise, or until those answer, it uses xdotool, which on X11 sees every
+// window (and on Wayland only XWayland ones). ok is false when no focused
+// window can be found.
 func FocusedWindow() (Window, bool) {
 	if isKDEWayland() {
 		if w, ok := kwinActiveWindow(); ok {
 			return w, true
+		}
+	} else if isGNOMEWayland() {
+		if w, answered := gnomeActiveWindow(); answered {
+			return w, w.PID > 0 || w.Title != ""
 		}
 	}
 	return xdotoolWindow()

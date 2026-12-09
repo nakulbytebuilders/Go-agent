@@ -1,0 +1,31 @@
+#!/bin/sh
+# After removal: forget the unit files in every running user manager, and
+# take out the GNOME Shell extension the agent installed for each user.
+# Each user's data in ~/.local/share/winsentinel is kept.
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    for dir in /run/user/*; do
+        [ -S "$dir/bus" ] || continue
+        uid="${dir##*/}"
+        case "$uid" in *[!0-9]*) continue ;; esac
+        [ "$uid" -ge 1000 ] || continue
+        user="$(getent passwd "$uid" | cut -d: -f1)"
+        [ -n "$user" ] || continue
+        runuser -u "$user" -- env \
+            XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+            systemctl --user daemon-reload || true
+    done
+
+    getent passwd | while IFS=: read -r _ _ uid _ _ home _; do
+        [ "$uid" -ge 1000 ] 2>/dev/null || continue
+        rm -rf "$home/.local/share/gnome-shell/extensions/winsentinel@winsentinel.local"
+    done
+fi
+
+if [ "$1" = "purge" ]; then
+    rm -rf /etc/winsentinel
+fi
+
+exit 0

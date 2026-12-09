@@ -1,0 +1,36 @@
+#!/bin/sh
+# On removal, stops the agent for everyone logged in and disables it for
+# future logins. An upgrade leaves it running: the new postinst restarts it.
+set -e
+
+UNITS="winsentinel-agent.service winsentinel-watchdog.service"
+
+user_systemctl() {
+    uid="$1"; user="$2"; shift 2
+    runuser -u "$user" -- env \
+        XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        systemctl --user "$@"
+}
+
+logged_in_users() {
+    for dir in /run/user/*; do
+        [ -S "$dir/bus" ] || continue
+        uid="${dir##*/}"
+        case "$uid" in *[!0-9]*) continue ;; esac
+        [ "$uid" -ge 1000 ] || continue
+        user="$(getent passwd "$uid" | cut -d: -f1)"
+        [ -n "$user" ] && echo "$uid $user"
+    done
+}
+
+if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
+    # Watchdog first, or it starts the agent again straight away.
+    logged_in_users | while read -r uid user; do
+        user_systemctl "$uid" "$user" stop winsentinel-watchdog.service || true
+        user_systemctl "$uid" "$user" stop winsentinel-agent.service || true
+    done
+    systemctl --global disable $UNITS >/dev/null 2>&1 || true
+fi
+
+exit 0

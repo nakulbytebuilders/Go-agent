@@ -1,0 +1,6 @@
+# Shell scripts, systemd units and the GNOME extension run on Linux: a CRLF
+# checkout on Windows would break them ("/bin/sh^M: bad interpreter").
+*.sh text eol=lf
+packaging/linux/** text eol=lf
+packaging/mac/** text eol=lf
+internal/linuxdesktop/gnome-extension/** text eol=lf

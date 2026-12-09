@@ -1,0 +1,50 @@
+#!/bin/sh
+# Enables the agent for every user's login and starts it right away for
+# whoever is logged in now, so nothing is left to do after installing.
+set -e
+
+UNITS="winsentinel-agent.service winsentinel-watchdog.service"
+
+# Runs systemctl --user for one logged-in user, as that user.
+user_systemctl() {
+    uid="$1"; user="$2"; shift 2
+    runuser -u "$user" -- env \
+        XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        systemctl --user "$@"
+}
+
+# Users with a running systemd user manager: "uid user" per line.
+logged_in_users() {
+    for dir in /run/user/*; do
+        [ -S "$dir/bus" ] || continue
+        uid="${dir##*/}"
+        case "$uid" in *[!0-9]*) continue ;; esac
+        [ "$uid" -ge 1000 ] || continue
+        user="$(getent passwd "$uid" | cut -d: -f1)"
+        [ -n "$user" ] && echo "$uid $user"
+    done
+}
+
+if [ "$1" = "configure" ]; then
+    systemctl --global enable $UNITS >/dev/null 2>&1 || true
+
+    # The older zip installer wrote per-user units of the same name, which
+    # would take precedence over the packaged ones: remove them.
+    getent passwd | while IFS=: read -r _ _ uid _ _ home _; do
+        [ "$uid" -ge 1000 ] 2>/dev/null || continue
+        for unit in $UNITS; do
+            f="$home/.config/systemd/user/$unit"
+            if [ -f "$f" ] && grep -q "/.local/share/winsentinel/" "$f"; then
+                rm -f "$f" "$home/.config/systemd/user/default.target.wants/$unit"
+            fi
+        done
+    done
+
+    logged_in_users | while read -r uid user; do
+        user_systemctl "$uid" "$user" daemon-reload || true
+        user_systemctl "$uid" "$user" restart $UNITS || true
+    done
+fi
+
+exit 0

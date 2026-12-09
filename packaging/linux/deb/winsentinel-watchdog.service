@@ -1,0 +1,15 @@
+[Unit]
+Description=WinSentinel Monitoring Agent Watchdog
+After=graphical-session.target winsentinel-agent.service
+ConditionUser=!@system
+
+[Service]
+Type=simple
+Environment=WINSENTINEL_HOME=%h/.local/share/winsentinel
+ExecStartPre=/opt/winsentinel/winsentinel-prepare
+ExecStart=/opt/winsentinel/watchdog -config %h/.local/share/winsentinel/configs/agent.yaml -agent /opt/winsentinel/agent
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

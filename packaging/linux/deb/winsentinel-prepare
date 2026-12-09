@@ -1,0 +1,87 @@
+#!/bin/sh
+# Runs as the logged-in user before the agent and the watchdog start.
+# Writes the user's agent config from the settings the server baked into the
+# package (/etc/winsentinel/installer_config.json): the first time the agent
+# starts for a user, and again when a newer package brings new settings.
+# Otherwise the config is left alone, since the agent itself saves its
+# enrollment into it.
+set -eu
+
+HOME_DIR="${WINSENTINEL_HOME:-$HOME/.local/share/winsentinel}"
+SOURCE=/etc/winsentinel/installer_config.json
+CONFIG="$HOME_DIR/configs/agent.yaml"
+
+mkdir -p "$HOME_DIR/configs" "$HOME_DIR/data" "$HOME_DIR/logs"
+
+[ -f "$SOURCE" ] || exit 0
+if [ -f "$CONFIG" ] && [ ! "$SOURCE" -nt "$CONFIG" ]; then
+    exit 0
+fi
+
+json_value() {
+    sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$SOURCE" | head -n1
+}
+
+SERVER_URL="$(json_value server_url)"
+EMPLOYEE_ID="$(json_value employee_id)"
+MACHINE_NAME="$(uname -n)"
+
+if [ -z "$SERVER_URL" ] || [ -z "$EMPLOYEE_ID" ]; then
+    echo "winsentinel-prepare: $SOURCE has no server_url or employee_id" >&2
+    exit 1
+fi
+
+# The agent and the watchdog run this at the same moment: write a private
+# temporary file and rename it into place.
+TMP="$CONFIG.tmp.$$"
+cat > "$TMP" <<EOF
+server:
+  api_url: "$SERVER_URL"
+  heartbeat_interval_sec: 15
+  employee_id: "$EMPLOYEE_ID"
+  machine_name: "$MACHINE_NAME"
+
+web_server:
+  enabled: true
+  host: "0.0.0.0"
+  port: 8080
+  auto_open: false
+
+database:
+  path: "data/agent.db"
+  max_open_conns: 1
+  max_idle_conns: 1
+
+logger:
+  dir: "logs"
+  level: "info"
+  max_size_mb: 10
+  max_backups: 5
+  max_age_days: 30
+  compress: true
+
+app_tracker:
+  enabled: true
+  poll_interval_sec: 1
+
+browser_tracker:
+  enabled: true
+  poll_interval_sec: 1
+
+screenshot:
+  enabled: true
+  interval_sec: 30
+  quality: 80
+  storage_dir: "data/screenshots"
+
+input:
+  enabled: true
+  poll_interval_sec: 1
+  idle_threshold_sec: 60
+
+sync:
+  enabled: true
+  interval_sec: 5
+  batch_size: 50
+EOF
+mv -f "$TMP" "$CONFIG"

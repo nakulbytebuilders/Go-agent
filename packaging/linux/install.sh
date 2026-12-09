@@ -78,13 +78,18 @@ if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
                 echo "       Install the 'spectacle' (Fedora/Arch) or 'kde-spectacle' (Debian/Ubuntu) package."
             fi
             ;;
+        *GNOME*)
+            # The agent installs its own GNOME Shell extension for the active
+            # window; GNOME loads it at the next login.
+            echo "[INFO] GNOME Wayland: full app tracking starts after your next log out / log in."
+            ;;
         *)
             # Screenshots go through xdg-desktop-portal there; the active
             # window is still only visible for XWayland apps.
-            echo "[WARN] This is a Wayland session on a desktop other than KDE Plasma."
-            echo "       Screenshots work through xdg-desktop-portal (GNOME may ask once"
-            echo "       to allow them), but active-window tracking will be incomplete;"
-            echo "       log in with an X11/Xorg session for full tracking."
+            echo "[WARN] This is a Wayland session on a desktop other than KDE Plasma or GNOME."
+            echo "       Screenshots work through xdg-desktop-portal, but active-window"
+            echo "       tracking will be incomplete; log in with an X11/Xorg session for"
+            echo "       full tracking."
             ;;
     esac
 fi

@@ -1,0 +1,7 @@
+{
+  "uuid": "winsentinel@winsentinel.local",
+  "name": "WinSentinel Activity",
+  "description": "Lets the WinSentinel monitoring agent see which window has focus.",
+  "shell-version": ["40", "41", "42", "43", "44"],
+  "version": 1
+}

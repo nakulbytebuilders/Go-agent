@@ -20,7 +20,13 @@ import (
 func main() {
 	// Set working directory to executable's directory
 	// Fixes CWD being C:\Windows\System32 when agent is launched via Windows Startup (HKCU Run key)
-	if exePath, err := os.Executable(); err == nil {
+	// WINSENTINEL_HOME overrides it: the Linux .deb installs the binary into
+	// read-only /opt/winsentinel and keeps each user's data/ and logs/ in
+	// ~/.local/share/winsentinel instead.
+	if home := os.Getenv("WINSENTINEL_HOME"); home != "" {
+		_ = os.MkdirAll(home, 0o755)
+		_ = os.Chdir(home)
+	} else if exePath, err := os.Executable(); err == nil {
 		if exePathResolved, err := filepath.EvalSymlinks(exePath); err == nil {
 			_ = os.Chdir(filepath.Dir(exePathResolved))
 		} else {
