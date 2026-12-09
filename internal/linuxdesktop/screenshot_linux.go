@@ -19,13 +19,18 @@ const spectacleTimeout = 20 * time.Second
 
 // CaptureScreen takes a screenshot where the X11 capture used elsewhere
 // cannot: on KDE Plasma Wayland it runs spectacle in background mode, which
-// KWin allows to capture without asking. handled is false everywhere else, and
-// the caller should capture as before.
+// KWin allows to capture without asking; on any other Wayland desktop (GNOME)
+// it asks xdg-desktop-portal. handled is false on X11, and the caller should
+// capture as before.
 func CaptureScreen() (img image.Image, handled bool, err error) {
-	if !isKDEWayland() {
+	if !IsWayland() {
 		return nil, false, nil
 	}
-	img, err = captureSpectacle()
+	if IsKDE() {
+		img, err = captureSpectacle()
+		return img, true, err
+	}
+	img, err = capturePortal()
 	return img, true, err
 }
 
