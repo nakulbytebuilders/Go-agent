@@ -1,0 +1,27 @@
+#!/bin/sh
+# %preun: on removal ($1 = 0), stops the agent for everyone logged in and
+# disables it for future logins. An upgrade ($1 = 1) leaves it running: the
+# new package's %post restarts it.
+
+[ "$1" = "0" ] || exit 0
+
+UNITS="winsentinel-agent.service winsentinel-watchdog.service"
+
+for dir in /run/user/*; do
+    [ -S "$dir/bus" ] || continue
+    uid="${dir##*/}"
+    case "$uid" in *[!0-9]*) continue ;; esac
+    [ "$uid" -ge 1000 ] || continue
+    user="$(getent passwd "$uid" | cut -d: -f1)"
+    [ -n "$user" ] || continue
+    # Watchdog first, or it starts the agent again straight away.
+    for unit in winsentinel-watchdog.service winsentinel-agent.service; do
+        runuser -u "$user" -- env \
+            XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+            systemctl --user stop "$unit" || true
+    done
+done
+
+systemctl --global disable $UNITS >/dev/null 2>&1 || true
+exit 0

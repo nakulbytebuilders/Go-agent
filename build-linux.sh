@@ -25,16 +25,18 @@ chmod +x dist/linux/install.sh dist/linux/uninstall.sh dist/linux/agent dist/lin
 
 # The pieces monitor-cloudd packs into each employee's .deb, plus the agent
 # version for the package's Version field.
-mkdir -p dist/linux/deb
+mkdir -p dist/linux/deb dist/linux/rpm
 cp packaging/linux/deb/* dist/linux/deb/
+cp packaging/linux/rpm/* dist/linux/rpm/
 sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/linux/deb/VERSION
 
 for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
-        mkdir -p "$downloads_dir/linux/deb"
+        mkdir -p "$downloads_dir/linux/deb" "$downloads_dir/linux/rpm"
         cp dist/linux/agent dist/linux/watchdog dist/linux/install.sh dist/linux/uninstall.sh "$downloads_dir/linux/"
         cp dist/linux/deb/* "$downloads_dir/linux/deb/"
+        cp dist/linux/rpm/* "$downloads_dir/linux/rpm/"
     fi
 done
 
-echo "Done. Output: dist/linux/{agent,watchdog,install.sh,uninstall.sh,deb/}"
+echo "Done. Output: dist/linux/{agent,watchdog,install.sh,uninstall.sh,deb/,rpm/}"
