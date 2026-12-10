@@ -33,7 +33,7 @@ mkdir -p dist/mac/pkg
 cp packaging/mac/pkg/* dist/mac/pkg/
 sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/mac/pkg/VERSION
 
-for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
+for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads" "../nova-user-monitor/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
         for arch in amd64 arm64; do
             mkdir -p "$downloads_dir/mac/$arch"
