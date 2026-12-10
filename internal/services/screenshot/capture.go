@@ -9,7 +9,7 @@ import (
 )
 
 func CaptureScreen() (image.Image, int, int, error) {
-	// Desktops where the capture below does not work (KDE Plasma Wayland).
+	// Platforms where the capture below does not work (KDE Plasma Wayland, macOS).
 	if img, handled, err := platformCapture(); handled {
 		if err != nil {
 			return nil, 0, 0, err

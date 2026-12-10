@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/monitoring-agent/agent/internal/config"
@@ -21,6 +22,10 @@ func TestTakeScreenshot(t *testing.T) {
 	svc := screenshot.NewScreenshotService(nil, cfg, logger, nil)
 	rec, err := svc.TakeScreenshot(context.Background())
 	if err != nil {
+		// A Mac only allows this once the caller has Screen Recording permission.
+		if runtime.GOOS == "darwin" {
+			t.Skipf("screen capture not permitted here: %v", err)
+		}
 		t.Fatalf("TakeScreenshot failed: %v", err)
 	}
 

@@ -13,10 +13,10 @@ echo "=================================================="
 
 for arch in amd64 arm64; do
     echo "Building agent (darwin/$arch)..."
-    GOOS=darwin GOARCH=$arch go build -ldflags="-s -w" -o dist/mac/$arch/agent ./cmd/agent
+    CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/mac/$arch/agent ./cmd/agent
 
     echo "Building watchdog (darwin/$arch)..."
-    GOOS=darwin GOARCH=$arch go build -ldflags="-s -w" -o dist/mac/$arch/watchdog ./cmd/watchdog
+    CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/mac/$arch/watchdog ./cmd/watchdog
 
     cp packaging/mac/install.sh dist/mac/$arch/install.sh
     cp packaging/mac/uninstall.sh dist/mac/$arch/uninstall.sh

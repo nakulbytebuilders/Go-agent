@@ -34,12 +34,35 @@ if [ ! -f "$SRC/$ARCH/agent" ] || [ ! -f "$SRC/$ARCH/watchdog" ]; then
 fi
 
 # --- The user to install for: whoever is at the screen ----------------------
-USER_NAME="$(stat -f%Su /dev/console 2>/dev/null || true)"
-case "$USER_NAME" in
-    "" | root | loginwindow | _mbsetupuser)
-        USER_NAME=""
-        ;;
-esac
+# The owner of /dev/console is not always that person: with several accounts
+# logged in it can be one with no desktop open, where launchd never starts
+# anything. So take the first of these who has a desktop (a running Dock):
+# whoever runs the installer, whoever owns the .pkg file, the console owner.
+has_desktop() {
+    case "$1" in
+        "" | root | loginwindow | _mbsetupuser) return 1 ;;
+    esac
+    pgrep -x -u "$1" Dock >/dev/null 2>&1
+}
+
+CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || true)"
+PKG_OWNER="$(stat -f%Su "${1:-}" 2>/dev/null || true)"
+USER_NAME=""
+for candidate in "${USER:-}" "$PKG_OWNER" "$CONSOLE_USER"; do
+    if has_desktop "$candidate"; then
+        USER_NAME="$candidate"
+        break
+    fi
+done
+
+# Nobody has a desktop open (a remote or MDM install): set up the console
+# owner, and the agent starts at their next login.
+if [ -z "$USER_NAME" ]; then
+    case "$CONSOLE_USER" in
+        "" | root | loginwindow | _mbsetupuser) ;;
+        *) USER_NAME="$CONSOLE_USER" ;;
+    esac
+fi
 
 USER_UID=""
 USER_HOME=""
@@ -201,6 +224,18 @@ for label in com.winsentinel.agent com.winsentinel.watchdog; do
     fi
     launchctl enable "gui/$USER_UID/$label" 2>/dev/null || true
 done
+
+if ! has_desktop "$USER_NAME"; then
+    log "Installed for $USER_NAME, who has no desktop open: starts at their next login"
+    exit 0
+fi
+
+# launchctl's errors are ignored above, so look for the process itself.
+sleep 2
+if ! pgrep -u "$USER_NAME" -f "$APP_DIR/agent -config" >/dev/null 2>&1; then
+    log "The agent did not start for $USER_NAME"
+    exit 1
+fi
 
 log "Installed and started for $USER_NAME"
 exit 0
