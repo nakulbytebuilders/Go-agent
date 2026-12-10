@@ -14,7 +14,9 @@ import (
 )
 
 // isProcessRunning scans /proc/<pid>/comm for a matching process name
-// (Linux equivalent of the Windows Toolhelp32 snapshot walk).
+// (Linux equivalent of the Windows Toolhelp32 snapshot walk). Only this user's
+// processes count: other users run their own agent, and the input counter
+// service runs the agent binary as root.
 func isProcessRunning(processName string) bool {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -25,6 +27,13 @@ func isProcessRunning(processName string) bool {
 			continue
 		}
 		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if stat, ok := info.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) != os.Getuid() {
 			continue
 		}
 		comm, err := os.ReadFile(filepath.Join("/proc", e.Name(), "comm"))

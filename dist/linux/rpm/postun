@@ -5,6 +5,8 @@
 
 [ "$1" = "0" ] || exit 0
 
+systemctl daemon-reload >/dev/null 2>&1 || true
+
 for dir in /run/user/*; do
     [ -S "$dir/bus" ] || continue
     uid="${dir##*/}"

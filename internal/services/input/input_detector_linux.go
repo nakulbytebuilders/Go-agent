@@ -7,18 +7,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monitoring-agent/agent/internal/inputcount"
 	"github.com/monitoring-agent/agent/internal/linuxdesktop"
 )
 
-// InputSnapshot mirrors the Windows snapshot shape. Linux (X11) has no
-// unprivileged API for global keypress/click counts (that needs root or
-// membership of the `input` group to read /dev/input/event*), so
-// Keypresses/MouseClicks are left at 0 here rather than faking numbers.
+// InputSnapshot mirrors the Windows snapshot shape. Keypresses and MouseClicks
+// come from the totals of the input counter service the .deb and .rpm install
+// (see internal/inputcount); without it, as after the zip install, they stay 0.
 // Idle time (xprintidle on X11, the compositor's ext-idle-notify on Wayland)
-// and mouse movement distance (X11 only) are real signals.
+// and mouse movement distance (X11 only) come from the desktop.
 //
-// Because clicks and keystrokes cannot be seen here, LastInput is derived from
-// the idle counter, which any input (including mouse movement) resets.
+// LastInput is derived from the idle counter, which any input (including mouse
+// movement) resets.
 type InputSnapshot struct {
 	Keypresses    int64
 	MouseClicks   int64
@@ -38,6 +38,7 @@ type NativeInputTracker struct {
 	lastSample   time.Time
 	lastIdleSec  int64
 	lastInput    time.Time
+	tally        inputcount.Tally
 }
 
 const linuxSampleThrottle = 500 * time.Millisecond
@@ -73,9 +74,14 @@ func (t *NativeInputTracker) Sample() InputSnapshot {
 	// Round(0) drops the monotonic reading so sleep shows up as a wall-clock gap.
 	t.lastInput = now.Round(0).Add(-time.Duration(t.lastIdleSec) * time.Second)
 
+	var keys, clicks int64
+	if totals, err := inputcount.Read(inputcount.File); err == nil {
+		keys, clicks = t.tally.Add(totals)
+	}
+
 	return InputSnapshot{
-		Keypresses:    0,
-		MouseClicks:   0,
+		Keypresses:    keys,
+		MouseClicks:   clicks,
 		MouseMoveDist: moveDist,
 		IdleTimeSec:   t.lastIdleSec,
 		LastInput:     t.lastInput,

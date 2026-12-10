@@ -13,6 +13,7 @@ import (
 
 	"github.com/monitoring-agent/agent/internal/autostart"
 	"github.com/monitoring-agent/agent/internal/controller"
+	"github.com/monitoring-agent/agent/internal/inputcount"
 	"github.com/monitoring-agent/agent/internal/services/updater"
 	"github.com/monitoring-agent/agent/internal/web"
 )
@@ -39,7 +40,20 @@ func main() {
 	uninstall := flag.Bool("uninstall", false, "Remove agent from Windows auto-start")
 	status := flag.Bool("status", false, "Check if agent is registered for auto-start")
 	showVersion := flag.Bool("version", false, "Print the agent version and exit")
+	inputCounter := flag.Bool("input-counter", false, "Linux: count key and mouse button presses (run as a system service)")
 	flag.Parse()
+
+	// The system service installed by the Linux packages: it only counts, and
+	// starts none of the agent below.
+	if *inputCounter {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := inputcount.NewCounter().Run(ctx); err != nil {
+			fmt.Printf("input counter stopped: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	// The updater runs a downloaded agent with -version to check it really is
 	// the version the server offered, before replacing this one with it.

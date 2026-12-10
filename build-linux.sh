@@ -14,10 +14,10 @@ echo "   Building Linux Agent Binaries                   "
 echo "=================================================="
 
 echo "Building agent (linux/amd64)..."
-GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o dist/linux/agent ./cmd/agent
+GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/linux/agent ./cmd/agent
 
 echo "Building watchdog (linux/amd64)..."
-GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o dist/linux/watchdog ./cmd/watchdog
+GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/linux/watchdog ./cmd/watchdog
 
 cp packaging/linux/install.sh dist/linux/install.sh
 cp packaging/linux/uninstall.sh dist/linux/uninstall.sh
@@ -30,7 +30,7 @@ cp packaging/linux/deb/* dist/linux/deb/
 cp packaging/linux/rpm/* dist/linux/rpm/
 sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/linux/deb/VERSION
 
-for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
+for downloads_dir in "../nova-user-monitor/public/downloads" "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
         mkdir -p "$downloads_dir/linux/deb" "$downloads_dir/linux/rpm"
         cp dist/linux/agent dist/linux/watchdog dist/linux/install.sh dist/linux/uninstall.sh "$downloads_dir/linux/"

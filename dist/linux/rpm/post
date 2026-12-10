@@ -26,6 +26,12 @@ logged_in_users() {
 
 systemctl --global enable $UNITS >/dev/null 2>&1 || true
 
+# Counts keys and clicks for the agents. A system service, because only it
+# may read the input devices; it publishes totals only.
+systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl enable winsentinel-input.service >/dev/null 2>&1 || true
+systemctl restart winsentinel-input.service >/dev/null 2>&1 || true
+
 # The zip installer wrote per-user units of the same name, which would take
 # precedence over the packaged ones: remove them.
 getent passwd | while IFS=: read -r _ _ uid _ _ home _; do

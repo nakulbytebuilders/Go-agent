@@ -24,4 +24,5 @@ for dir in /run/user/*; do
 done
 
 systemctl --global disable $UNITS >/dev/null 2>&1 || true
+systemctl disable --now winsentinel-input.service >/dev/null 2>&1 || true
 exit 0
