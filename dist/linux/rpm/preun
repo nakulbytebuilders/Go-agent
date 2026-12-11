@@ -25,4 +25,6 @@ done
 
 systemctl --global disable $UNITS >/dev/null 2>&1 || true
 systemctl disable --now winsentinel-input.service >/dev/null 2>&1 || true
+systemctl disable --now winsentinel-update.timer >/dev/null 2>&1 || true
+systemctl stop winsentinel-update.service >/dev/null 2>&1 || true
 exit 0

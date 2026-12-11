@@ -134,8 +134,11 @@ func (u *UpdaterService) CheckAndApplyUpdate(ctx context.Context) error {
 		return nil
 	}
 
+	// On Linux and macOS the agent is installed in a root-owned folder this
+	// process cannot write to: the system updater (agent -system-update, run
+	// as root by a systemd timer or a LaunchDaemon) installs it instead.
 	if u.goos != "windows" {
-		u.log.Info("Update offered, but self-update only runs on Windows: reinstall to update",
+		u.log.Info("Update offered; the system updater installs it",
 			"current_version", u.version, "latest", offer.LatestVersion, "os", u.goos)
 		return nil
 	}
@@ -171,65 +174,78 @@ func (u *UpdaterService) fetchOffer(ctx context.Context) (*UpdateCheckResponse, 
 	return &res, nil
 }
 
-// apply downloads the offered binary, proves it is the one the server meant
-// and that it really is the version on offer, and only then swaps it in.
-func (u *UpdaterService) apply(ctx context.Context, offer *UpdateCheckResponse) error {
+// fetchVerified downloads the offered binary to dest and proves it is the one
+// the server meant and that it really is the version on offer. ok is false,
+// with no error, for an offer to leave alone (not newer, or already refused);
+// on any failure dest is removed.
+func (u *UpdaterService) fetchVerified(ctx context.Context, offer *UpdateCheckResponse, dest string) (ok bool, err error) {
 	// The server's "update available" is not taken on its word: an offer that
 	// is not newer than what already runs would otherwise be installed over and
 	// over.
 	if compareVersions(offer.LatestVersion, u.version) <= 0 {
 		u.log.Warn("Server offered an update that is not newer than this agent; ignoring it",
 			"current_version", u.version, "offered_version", offer.LatestVersion)
-		return nil
+		return false, nil
 	}
 
 	wantSum := strings.ToLower(strings.TrimSpace(offer.SHA256))
 	offerKey := offer.LatestVersion + "/" + wantSum
 	if offerKey == u.rejected {
 		u.log.Debug("Skipping an update that already failed verification", "version", offer.LatestVersion)
-		return nil
+		return false, nil
 	}
 
 	if !isSHA256Hex(wantSum) {
-		return u.reject(offerKey, offer, "UPDATE_NO_CHECKSUM",
+		return false, u.reject(offerKey, offer, "UPDATE_NO_CHECKSUM",
 			"The server offered an agent update without a valid SHA-256 checksum, so it was not installed.")
 	}
 
 	u.log.Info("New agent version available! Preparing auto-update...", "current", u.version, "latest", offer.LatestVersion, "url", offer.DownloadURL)
 
-	installDir := filepath.Dir(u.exePath)
-	tempNewExe := filepath.Join(installDir, "agent_new.exe")
-	oldExe := filepath.Join(installDir, "agent_old.exe")
-
 	// 1. Download the new agent, hashing it on the way in.
-	gotSum, err := u.download(ctx, offer.DownloadURL, tempNewExe)
+	gotSum, err := u.download(ctx, offer.DownloadURL, dest)
 	if err != nil {
-		_ = os.Remove(tempNewExe)
-		return err
+		_ = os.Remove(dest)
+		return false, err
 	}
 
 	// 2. It must be exactly the file the server vouched for.
 	if gotSum != wantSum {
-		_ = os.Remove(tempNewExe)
-		return u.reject(offerKey, offer, "UPDATE_CHECKSUM_MISMATCH",
+		_ = os.Remove(dest)
+		return false, u.reject(offerKey, offer, "UPDATE_CHECKSUM_MISMATCH",
 			fmt.Sprintf("The downloaded agent update does not match its SHA-256 checksum (expected %s, got %s), so it was not installed.", wantSum, gotSum))
 	}
 
 	// 3. And it must say it is the version being offered. This catches a
 	// release where the binary on the server was not rebuilt with the new
 	// version, which would otherwise be "updated" to again every hour.
-	gotVersion, err := u.probeVersion(ctx, tempNewExe)
+	gotVersion, err := u.probeVersion(ctx, dest)
 	if err != nil || gotVersion != offer.LatestVersion {
-		_ = os.Remove(tempNewExe)
+		_ = os.Remove(dest)
 		reason := fmt.Sprintf("it reports version %q", gotVersion)
 		if err != nil {
 			reason = "it could not be run: " + err.Error()
 		}
-		return u.reject(offerKey, offer, "UPDATE_VERSION_MISMATCH",
+		return false, u.reject(offerKey, offer, "UPDATE_VERSION_MISMATCH",
 			fmt.Sprintf("The server offered agent version %s but the downloaded binary is not that version (%s), so it was not installed.", offer.LatestVersion, reason))
 	}
 
-	u.log.Info("Download verified. Applying binary swap...", "new_version", offer.LatestVersion, "sha256", gotSum)
+	u.log.Info("Download verified", "new_version", offer.LatestVersion, "sha256", gotSum)
+	return true, nil
+}
+
+// apply downloads the offered binary, verifies it, and only then swaps it in
+// for the running agent.exe and relaunches.
+func (u *UpdaterService) apply(ctx context.Context, offer *UpdateCheckResponse) error {
+	installDir := filepath.Dir(u.exePath)
+	tempNewExe := filepath.Join(installDir, "agent_new.exe")
+	oldExe := filepath.Join(installDir, "agent_old.exe")
+
+	if ok, err := u.fetchVerified(ctx, offer, tempNewExe); !ok {
+		return err
+	}
+
+	u.log.Info("Applying binary swap...", "new_version", offer.LatestVersion)
 
 	// 4. Remove previous agent_old.exe if exists.
 	_ = os.Remove(oldExe)

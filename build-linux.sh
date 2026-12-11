@@ -30,10 +30,16 @@ cp packaging/linux/deb/* dist/linux/deb/
 cp packaging/linux/rpm/* dist/linux/rpm/
 sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/linux/deb/VERSION
 
+# What the server offers installed Linux agents for auto-update (their
+# winsentinel-update.timer): the version this agent reports and its SHA-256.
+# The server offers nothing while the two do not match the agent next to it.
+printf '{"version":"%s","sha256":"%s"}\n' "$(tr -d '\r\n' < dist/linux/deb/VERSION)" \
+    "$(sha256sum dist/linux/agent | cut -d' ' -f1)" > dist/linux/agent-manifest.json
+
 for downloads_dir in "../nova-user-monitor/public/downloads" "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
         mkdir -p "$downloads_dir/linux/deb" "$downloads_dir/linux/rpm"
-        cp dist/linux/agent dist/linux/watchdog dist/linux/install.sh dist/linux/uninstall.sh "$downloads_dir/linux/"
+        cp dist/linux/agent dist/linux/agent-manifest.json dist/linux/watchdog dist/linux/install.sh dist/linux/uninstall.sh "$downloads_dir/linux/"
         cp dist/linux/deb/* "$downloads_dir/linux/deb/"
         cp dist/linux/rpm/* "$downloads_dir/linux/rpm/"
     fi

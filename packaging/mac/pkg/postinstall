@@ -95,6 +95,45 @@ cp "$SRC/installer_config.json" "$APP_DIR/installer_config.json" && chmod 644 "$
 chown -R root:wheel "$APP_DIR"
 xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
 
+# --- Updater -------------------------------------------------------------------
+# A LaunchDaemon (root) that installs newer agents from the server every hour:
+# the users running the agent cannot write to $APP_DIR. It downloads only a
+# binary whose SHA-256 the server vouches for and which reports the offered
+# version, then restarts each user's agent.
+UPDATER_LABEL=com.winsentinel.updater
+UPDATER_PLIST="/Library/LaunchDaemons/$UPDATER_LABEL.plist"
+cat > "$UPDATER_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$UPDATER_LABEL</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>$APP_DIR/agent</string>
+		<string>-system-update</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>$APP_DIR</string>
+	<key>StartInterval</key>
+	<integer>3600</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/WinSentinel-updater.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/WinSentinel-updater.log</string>
+</dict>
+</plist>
+EOF
+chown root:wheel "$UPDATER_PLIST"
+chmod 644 "$UPDATER_PLIST"
+launchctl bootout "system/$UPDATER_LABEL" 2>/dev/null || true
+if ! launchctl bootstrap system "$UPDATER_PLIST" 2>/dev/null; then
+    launchctl load -w "$UPDATER_PLIST" 2>/dev/null || log "Could not start the updater; it starts at the next boot"
+fi
+
 if [ -z "$USER_NAME" ] || [ -z "$USER_UID" ] || [ ! -d "$USER_HOME" ]; then
     log "No user is logged in at the screen; binaries installed, nothing started"
     exit 0

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the WinSentinel server for a newer agent every hour
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

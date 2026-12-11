@@ -33,11 +33,18 @@ mkdir -p dist/mac/pkg
 cp packaging/mac/pkg/* dist/mac/pkg/
 sed -n 's/^const CurrentVersion = "\(.*\)"/\1/p' internal/services/updater/updater.go > dist/mac/pkg/VERSION
 
+# What the server offers installed Macs for auto-update (their LaunchDaemon),
+# per CPU type: the version the agent reports and its SHA-256.
+for arch in amd64 arm64; do
+    printf '{"version":"%s","sha256":"%s"}\n' "$(tr -d '\r\n' < dist/mac/pkg/VERSION)" \
+        "$(sha256sum dist/mac/$arch/agent | cut -d' ' -f1)" > dist/mac/$arch/agent-manifest.json
+done
+
 for downloads_dir in "../../web/monitor-cloudd/public/downloads" "/c/Projects/web/monitor-cloudd/public/downloads" "../nova-user-monitor/public/downloads"; do
     if [ -d "$downloads_dir" ]; then
         for arch in amd64 arm64; do
             mkdir -p "$downloads_dir/mac/$arch"
-            cp dist/mac/$arch/agent dist/mac/$arch/watchdog dist/mac/$arch/install.sh dist/mac/$arch/uninstall.sh dist/mac/$arch/Install.command "$downloads_dir/mac/$arch/"
+            cp dist/mac/$arch/agent dist/mac/$arch/agent-manifest.json dist/mac/$arch/watchdog dist/mac/$arch/install.sh dist/mac/$arch/uninstall.sh dist/mac/$arch/Install.command "$downloads_dir/mac/$arch/"
             rm -rf "$downloads_dir/mac/$arch/Install.app"
             cp -R dist/mac/$arch/Install.app "$downloads_dir/mac/$arch/Install.app"
         done

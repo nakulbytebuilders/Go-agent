@@ -11,6 +11,10 @@ APP_DIR="/Library/Application Support/WinSentinel"
 
 echo "Uninstalling WinSentinel Monitoring Agent..."
 
+# The updater first, or it could put the agent back while this runs.
+launchctl bootout system/com.winsentinel.updater 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.winsentinel.updater.plist /Library/Logs/WinSentinel-updater.log
+
 for home in /Users/*; do
     user="$(basename "$home")"
     uid="$(id -u "$user" 2>/dev/null)" || continue

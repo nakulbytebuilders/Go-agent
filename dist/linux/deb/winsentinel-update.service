@@ -1,0 +1,13 @@
+[Unit]
+Description=WinSentinel agent updater (installs a newer agent from the WinSentinel server)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# One check, run hourly by winsentinel-update.timer. Root, because the agent
+# lives in /opt/winsentinel, which the users running it cannot write to. It
+# downloads only a binary whose SHA-256 the server vouches for and which
+# reports the offered version, then restarts the agents (as the package's
+# install script does).
+Type=oneshot
+ExecStart=/opt/winsentinel/agent -system-update

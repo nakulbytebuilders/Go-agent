@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,7 +42,23 @@ func main() {
 	status := flag.Bool("status", false, "Check if agent is registered for auto-start")
 	showVersion := flag.Bool("version", false, "Print the agent version and exit")
 	inputCounter := flag.Bool("input-counter", false, "Linux: count key and mouse button presses (run as a system service)")
+	systemUpdate := flag.Bool("system-update", false, "Linux/macOS: install a newer agent from the server, as root (run hourly by a timer)")
 	flag.Parse()
+
+	// The root side of auto-update on Linux and macOS, run by a systemd timer
+	// or a LaunchDaemon: one check, then exit. Its log goes to the journal or
+	// the LaunchDaemon's log file.
+	if *systemUpdate {
+		log := slog.New(slog.NewTextHandler(os.Stdout, nil)).With("service", "system-updater")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
+		if err := updater.SystemUpdate(ctx, log); err != nil {
+			log.Error("Agent update failed", "error", err)
+			cancel()
+			os.Exit(1)
+		}
+		return
+	}
 
 	// The system service installed by the Linux packages: it only counts, and
 	// starts none of the agent below.
