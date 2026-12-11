@@ -39,12 +39,18 @@ type InputService struct {
 }
 
 func NewInputService(db *database.DatabaseManager, cfg config.InputTrackerConfig, log *slog.Logger) *InputService {
+	tracker := newNativeInputTracker()
+	// Trackers that can fail in a way the user should hear about (Linux,
+	// without its input counter service) log through the agent's logger.
+	if t, ok := any(tracker).(interface{ setLogger(*slog.Logger) }); ok && log != nil {
+		t.setLogger(log)
+	}
 	return &InputService{
 		db:      db,
 		cfg:     cfg,
 		log:     log,
 		state:   services.StateStopped,
-		tracker: newNativeInputTracker(),
+		tracker: tracker,
 	}
 }
 

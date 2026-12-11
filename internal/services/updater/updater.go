@@ -24,7 +24,7 @@ import (
 // CurrentVersion is compiled into agent.exe, so bump it BEFORE running
 // build.bat: a binary built first reports the old version whatever the source
 // says, and an agent that "updates" to it is offered the same update again.
-const CurrentVersion = "1.0.8"
+const CurrentVersion = "1.0.9"
 
 const (
 	// maxBinarySize bounds a download so a broken or hostile server cannot

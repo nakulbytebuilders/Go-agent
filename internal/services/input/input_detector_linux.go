@@ -3,6 +3,7 @@
 package input
 
 import (
+	"log/slog"
 	"math"
 	"sync"
 	"time"
@@ -39,6 +40,10 @@ type NativeInputTracker struct {
 	lastIdleSec  int64
 	lastInput    time.Time
 	tally        inputcount.Tally
+
+	log         *slog.Logger
+	counterSeen bool // whether counterOK has been logged yet
+	counterOK   bool
 }
 
 const linuxSampleThrottle = 500 * time.Millisecond
@@ -75,9 +80,11 @@ func (t *NativeInputTracker) Sample() InputSnapshot {
 	t.lastInput = now.Round(0).Add(-time.Duration(t.lastIdleSec) * time.Second)
 
 	var keys, clicks int64
-	if totals, err := inputcount.Read(inputcount.File); err == nil {
+	totals, err := inputcount.Read(inputcount.File)
+	if err == nil {
 		keys, clicks = t.tally.Add(totals)
 	}
+	t.noteCounter(err)
 
 	return InputSnapshot{
 		Keypresses:    keys,
@@ -86,6 +93,29 @@ func (t *NativeInputTracker) Sample() InputSnapshot {
 		IdleTimeSec:   t.lastIdleSec,
 		LastInput:     t.lastInput,
 	}
+}
+
+func (t *NativeInputTracker) setLogger(log *slog.Logger) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.log = log
+}
+
+// noteCounter logs when the counter's totals stop or start being readable,
+// once per change, so agent.log says why keys and clicks are 0. The file goes
+// away with its service (RuntimeDirectory), so unreadable means not running.
+func (t *NativeInputTracker) noteCounter(err error) {
+	ok := err == nil
+	if t.log == nil || (t.counterSeen && t.counterOK == ok) {
+		return
+	}
+	t.counterSeen, t.counterOK = true, ok
+	if ok {
+		t.log.Info("Counting keys and clicks from the input counter service", "file", inputcount.File)
+		return
+	}
+	t.log.Warn("Keys and clicks will be reported as 0: the input counter service (winsentinel-input.service) is not running. Install the agent from the .deb or .rpm package, or run: sudo systemctl enable --now winsentinel-input.service",
+		"file", inputcount.File, "error", err)
 }
 
 // idleTimeSec is how long the user has been idle, in whole seconds. When the
