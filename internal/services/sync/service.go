@@ -484,11 +484,18 @@ func (s *SyncService) sendBatchToCloud(ctx context.Context, items []models.SyncQ
 				continue
 			}
 
-			idleActivities = append(idleActivities, map[string]interface{}{
+			period := map[string]interface{}{
 				"name":       name,
 				"start_time": startTime,
 				"end_time":   endTime,
-			})
+			}
+			if open, ok := payload["open"].(bool); ok {
+				period["open"] = open
+			}
+			if reason, _ := payload["reason"].(string); reason != "" {
+				period["reason"] = reason
+			}
+			idleActivities = append(idleActivities, period)
 		} else {
 			metrics = append(metrics, map[string]interface{}{
 				"timestamp": nowStr,
@@ -665,6 +672,17 @@ type PolicyResponse struct {
 	WorkHoursEnd       string `json:"workHoursEnd"`
 	Timezone           string `json:"timezone"`
 	PausedReason       string `json:"pausedReason"`
+	// IdlePrompt is missing from servers older than the "Are you still
+	// working?" popup: the agent then never asks.
+	IdlePrompt *IdlePromptPolicy `json:"idlePrompt"`
+}
+
+// IdlePromptPolicy says whether and when to ask "Are you still working?".
+// Enabled is already false outside working hours and in breaks.
+type IdlePromptPolicy struct {
+	Enabled         bool `json:"enabled"`
+	AfterSeconds    int  `json:"afterSeconds"`
+	ResponseSeconds int  `json:"responseSeconds"`
 }
 
 // issueThrottled reports whether code was already reported within the last

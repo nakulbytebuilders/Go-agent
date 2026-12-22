@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,6 +113,12 @@ func (m *DatabaseManager) initSchema() error {
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 
+	CREATE TABLE IF NOT EXISTS agent_state (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_activities_category ON activities(category);
 	CREATE INDEX IF NOT EXISTS idx_activities_start ON activities(start_time);
 	CREATE INDEX IF NOT EXISTS idx_screenshots_captured ON screenshots(captured_at);
@@ -131,6 +138,36 @@ func (m *DatabaseManager) Close() error {
 		return m.db.Close()
 	}
 	return nil
+}
+
+// GetState returns a value the agent keeps across restarts, or "" when none is
+// stored under key.
+func (m *DatabaseManager) GetState(ctx context.Context, key string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var value string
+	err := m.db.QueryRowContext(ctx, `SELECT value FROM agent_state WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return value, err
+}
+
+// SetState stores a value the agent keeps across restarts; "" deletes it.
+func (m *DatabaseManager) SetState(ctx context.Context, key, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if value == "" {
+		_, err := m.db.ExecContext(ctx, `DELETE FROM agent_state WHERE key = ?`, key)
+		return err
+	}
+	_, err := m.db.ExecContext(ctx,
+		`INSERT INTO agent_state (key, value, updated_at) VALUES (?, ?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		key, value, time.Now())
+	return err
 }
 
 func (m *DatabaseManager) InsertUnifiedActivity(ctx context.Context, act *models.UnifiedActivity) (int64, error) {

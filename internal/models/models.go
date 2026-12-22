@@ -97,12 +97,19 @@ type InputActivity struct {
 }
 
 // IdlePeriod is a stretch of time the user was idle (no click or keystroke for
-// the idle threshold, reported as neutral hours) or away (screen locked,
-// reported as away hours).
+// the idle threshold, reported as neutral hours), had the screen locked, or was
+// away (said "I'm away", or did not answer "Are you still working?"). Locked and
+// away time is away hours once the user comes back within working hours.
 type IdlePeriod struct {
-	Name      string    `json:"name"` // "idle" or "locked"
+	Name      string    `json:"name"` // "idle", "locked" or "away"
 	StartTime time.Time `json:"start_time"`
 	EndTime   time.Time `json:"end_time"`
+	// Open is true while the user has not come back from a locked or away
+	// period, including when it ends without them (the agent stops). The
+	// server counts such a period as the end of the day, not as away hours.
+	Open bool `json:"open"`
+	// Reason says why an away period began: "break" or "no_response".
+	Reason string `json:"reason,omitempty"`
 }
 
 type SyncQueueItem struct {

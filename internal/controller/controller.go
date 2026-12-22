@@ -221,6 +221,18 @@ func (c *AgentController) applyServerPolicy(ctx context.Context) {
 		}
 	}
 
+	// "Are you still working?": only while tracking (working hours, no break).
+	if inSvc, ok := c.serviceManager.GetService("input"); ok {
+		if in, ok := inSvc.(*input.InputService); ok {
+			if p := policy.IdlePrompt; p != nil {
+				in.SetPromptPolicy(p.Enabled && policy.Enabled,
+					time.Duration(p.AfterSeconds)*time.Second, time.Duration(p.ResponseSeconds)*time.Second)
+			} else {
+				in.SetPromptPolicy(false, 0, 0)
+			}
+		}
+	}
+
 	// Log only when the effective policy changes, so a stable policy does
 	// not flood the log on every poll.
 	state := fmt.Sprintf("%t|%t|%t|%d|%s", policy.Enabled, policy.CaptureScreenshots,
